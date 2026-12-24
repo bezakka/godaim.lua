@@ -1,5 +1,5 @@
--- Delta Executor God Menu
--- Aim 360, God Mode, Fly, Speed, ESP, NoClip, Drop All, Teleport
+-- Delta God Menu v2 — mobile-fixed
+-- Drag, close button, strong aim, silent camera lock
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -9,11 +9,12 @@ local CoreGui = game:GetService("CoreGui")
 
 local LP = Players.LocalPlayer
 local Camera = Workspace.CurrentCamera
-local Drawing = Drawing or nil
+local Drawing = Drawing
 
 local Config = {
-    AimBot = false,
+    AimAssist = false,
     Aim360 = false,
+    SilentAim = false,
     GodMode = false,
     Speed = false,
     Fly = false,
@@ -22,18 +23,18 @@ local Config = {
     AutoDrop = false,
     AntiAFK = true,
     SpeedValue = 100,
-    JumpPower = 100,
-    AimRange = 500,
+    JumpPower = 120,
+    AimRange = 600,
     AimPart = "Head",
     TeamCheck = false,
-    FlySpeed = 50,
+    FlySpeed = 60,
+    AimSmooth = 0.45,   -- 0.1 = плавно, 1.0 = мгновенно
 }
 
 local espCache = {}
-local flyBV = nil
-local flyBG = nil
+local flyBV, flyBG
 local lastFly = false
-local noclipParts = {}
+local aimTarget = nil
 
 -- ====================== GUI ======================
 local function makeGui()
@@ -42,50 +43,87 @@ local function makeGui()
     gui.ResetOnSpawn = false
     gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
     gui.DisplayOrder = 999
+    gui.IgnoreGuiInset = true
     local ok = pcall(function() gui.Parent = CoreGui end)
     if not ok then gui.Parent = LP:WaitForChild("PlayerGui") end
 
     local main = Instance.new("Frame")
-    main.Size = UDim2.new(0, 240, 0, 440)
-    main.Position = UDim2.new(0, 20, 0, 60)
-    main.BackgroundColor3 = Color3.fromRGB(18, 18, 22)
-    main.BackgroundTransparency = 0.08
+    main.Size = UDim2.new(0, 230, 0, 400)
+    main.Position = UDim2.new(0, 12, 0, 140)
+    main.BackgroundColor3 = Color3.fromRGB(15, 15, 20)
+    main.BackgroundTransparency = 0.05
     main.BorderSizePixel = 0
+    main.Active = true
+    main.ClipsDescendants = true
     main.Parent = gui
 
+    local header = Instance.new("Frame")
+    header.Size = UDim2.new(1, 0, 0, 34)
+    header.BackgroundColor3 = Color3.fromRGB(28, 28, 38)
+    header.BorderSizePixel = 0
+    header.Active = true
+    header.Parent = main
+
     local title = Instance.new("TextLabel")
-    title.Size = UDim2.new(1, 0, 0, 32)
-    title.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
-    title.BorderSizePixel = 0
-    title.Text = "Delta God Menu"
+    title.Size = UDim2.new(1, -70, 1, 0)
+    title.Position = UDim2.new(0, 8, 0, 0)
+    title.BackgroundTransparency = 1
+    title.Text = "Delta God v2"
     title.TextColor3 = Color3.fromRGB(255, 255, 255)
     title.Font = Enum.Font.GothamBold
-    title.TextSize = 15
-    title.Parent = main
+    title.TextSize = 14
+    title.TextXAlignment = Enum.TextXAlignment.Left
+    title.Parent = header
 
-    -- drag
-    local dragging, dragInput, dragStart, startPos
-    title.InputBegan:Connect(function(input)
+    -- close button
+    local close = Instance.new("TextButton")
+    close.Size = UDim2.new(0, 32, 0, 32)
+    close.Position = UDim2.new(1, -66, 0, 1)
+    close.BackgroundColor3 = Color3.fromRGB(180, 40, 40)
+    close.BorderSizePixel = 0
+    close.Text = "X"
+    close.TextColor3 = Color3.fromRGB(255, 255, 255)
+    close.Font = Enum.Font.GothamBold
+    close.TextSize = 16
+    close.Parent = header
+    close.MouseButton1Click:Connect(function()
+        gui.Enabled = false
+    end)
+
+    -- minimize
+    local hide = Instance.new("TextButton")
+    hide.Size = UDim2.new(0, 32, 0, 32)
+    hide.Position = UDim2.new(1, -32, 0, 1)
+    hide.BackgroundColor3 = Color3.fromRGB(60, 60, 80)
+    hide.BorderSizePixel = 0
+    hide.Text = "-"
+    hide.TextColor3 = Color3.fromRGB(255, 255, 255)
+    hide.Font = Enum.Font.GothamBold
+    hide.TextSize = 18
+    hide.Parent = header
+    hide.MouseButton1Click:Connect(function()
+        main.Visible = not main.Visible
+    end)
+
+    -- DRAG FIX: InputBegan на header, InputChanged через UserInputService
+    local dragging, dragStart, startPos
+    header.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1
             or input.UserInputType == Enum.UserInputType.Touch then
             dragging = true
             dragStart = input.Position
             startPos = main.Position
-            input.Changed:Connect(function()
-                if input.UserInputState == Enum.UserInputState.End then
-                    dragging = false
-                end
-            end)
         end
     end)
-    title.InputChanged:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseMovement
+    header.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
             or input.UserInputType == Enum.UserInputType.Touch then
-            dragInput = input
+            dragging = false
         end
     end)
     UserInputService.InputChanged:Connect(function(input)
-        if input == dragInput and dragging then
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
+            or input.UserInputType == Enum.UserInputType.Touch) then
             local delta = input.Position - dragStart
             main.Position = UDim2.new(
                 startPos.X.Scale, startPos.X.Offset + delta.X,
@@ -94,27 +132,30 @@ local function makeGui()
         end
     end)
 
+    -- scroll content
     local scroll = Instance.new("ScrollingFrame")
-    scroll.Size = UDim2.new(1, 0, 1, -36)
-    scroll.Position = UDim2.new(0, 0, 0, 36)
+    scroll.Size = UDim2.new(1, 0, 1, -38)
+    scroll.Position = UDim2.new(0, 0, 0, 38)
     scroll.BackgroundTransparency = 1
     scroll.BorderSizePixel = 0
-    scroll.ScrollBarThickness = 4
-    scroll.CanvasSize = UDim2.new(0, 0, 0, 600)
+    scroll.ScrollBarThickness = 3
+    scroll.ScrollBarImageColor3 = Color3.fromRGB(100, 100, 120)
+    scroll.CanvasSize = UDim2.new(0, 0, 0, 520)
+    scroll.Active = true
     scroll.Parent = main
 
     local list = Instance.new("UIListLayout")
-    list.Padding = UDim.new(0, 6)
+    list.Padding = UDim.new(0, 5)
     list.SortOrder = Enum.SortOrder.LayoutOrder
     list.Parent = scroll
 
     local function addToggle(name, key, callback)
         local btn = Instance.new("TextButton")
-        btn.Size = UDim2.new(1, -16, 0, 30)
-        btn.BackgroundColor3 = Color3.fromRGB(35, 35, 45)
+        btn.Size = UDim2.new(1, -14, 0, 32)
+        btn.BackgroundColor3 = Color3.fromRGB(32, 32, 42)
         btn.BorderSizePixel = 0
         btn.Text = name .. ": OFF"
-        btn.TextColor3 = Color3.fromRGB(230, 230, 230)
+        btn.TextColor3 = Color3.fromRGB(220, 220, 230)
         btn.Font = Enum.Font.Gotham
         btn.TextSize = 13
         btn.Parent = scroll
@@ -123,69 +164,88 @@ local function makeGui()
             btn.Text = name .. ": " .. (Config[key] and "ON" or "OFF")
             btn.BackgroundColor3 = Config[key]
                 and Color3.fromRGB(0, 110, 60)
-                or Color3.fromRGB(35, 35, 45)
+                or Color3.fromRGB(32, 32, 42)
             if callback then callback(Config[key]) end
         end)
-        return btn
     end
 
-    addToggle("Aim-Assist", "AimBot")
-    addToggle("Aim 360", "Aim360")
+    local function addAction(name, callback)
+        local btn = Instance.new("TextButton")
+        btn.Size = UDim2.new(1, -14, 0, 32)
+        btn.BackgroundColor3 = Color3.fromRGB(45, 45, 65)
+        btn.BorderSizePixel = 0
+        btn.Text = name
+        btn.TextColor3 = Color3.fromRGB(230, 230, 240)
+        btn.Font = Enum.Font.GothamBold
+        btn.TextSize = 13
+        btn.Parent = scroll
+        btn.MouseButton1Click:Connect(callback)
+    end
+
+    addToggle("Aim Assist", "AimAssist")
+    addToggle("Silent Aim", "SilentAim")
+    addToggle("Aim 360 (spin)", "Aim360")
     addToggle("God Mode", "GodMode")
     addToggle("Speed", "Speed")
     addToggle("Fly", "Fly")
     addToggle("ESP", "ESP")
     addToggle("NoClip", "NoClip")
-    addToggle("Drop All", "AutoDrop")
     addToggle("Anti-AFK", "AntiAFK")
 
+    addAction(">>> TELEPORT TO TARGET", function()
+        local t = getClosestTarget()
+        if t then
+            local hrp = getHRP()
+            local p = getPart(t)
+            if hrp and p then
+                hrp.CFrame = CFrame.new(p.Position + Vector3.new(0, 3, 0))
+            end
+        end
+    end)
+
+    addAction(">>> DROP ALL", function() dropAll() end)
+
+    addAction(">>> SHOW MENU", function()
+        main.Visible = true
+    end)
+
     local lbl = Instance.new("TextLabel")
-    lbl.Size = UDim2.new(1, -16, 0, 24)
+    lbl.Size = UDim2.new(1, -14, 0, 20)
     lbl.BackgroundTransparency = 1
-    lbl.Text = "F1 — hide | F2 — drop all | F3 — tp to target"
-    lbl.TextColor3 = Color3.fromRGB(150, 150, 160)
+    lbl.Text = "v2 · mobile · drag header"
+    lbl.TextColor3 = Color3.fromRGB(120, 120, 140)
     lbl.Font = Enum.Font.Gotham
-    lbl.TextSize = 11
+    lbl.TextSize = 10
     lbl.Parent = scroll
 
     return gui, main
 end
 
-local gui, mainFrame = makeGui()
-
 -- ====================== Helpers ======================
-local function getChar()
-    return LP.Character
-end
-
+local function getChar() return LP.Character end
 local function getHRP()
     local c = getChar()
     return c and c:FindFirstChild("HumanoidRootPart")
 end
-
 local function getHum()
     local c = getChar()
     return c and c:FindFirstChildOfClass("Humanoid")
 end
-
-local function isAlive(plr)
-    return plr and plr.Character and plr.Character:FindFirstChildOfClass("Humanoid")
-        and plr.Character:FindFirstChildOfClass("Humanoid").Health > 0
+local function isAlive(p)
+    local h = p and p.Character and p.Character:FindFirstChildOfClass("Humanoid")
+    return h ~= nil and h.Health > 0
 end
-
-local function getPart(plr)
-    local c = plr.Character
+local function getPart(p)
+    local c = p.Character
     if not c then return nil end
     return c:FindFirstChild(Config.AimPart) or c:FindFirstChild("HumanoidRootPart")
 end
-
-local function teamCheck(plr)
+local function teamCheck(p)
     if not Config.TeamCheck then return true end
     if LP.Team == nil then return true end
-    return LP.Team ~= plr.Team
+    return LP.Team ~= p.Team
 end
-
-local function getClosestTarget()
+function getClosestTarget()
     local closest, dist = nil, Config.AimRange
     local camPos = Camera.CFrame.Position
     for _, p in ipairs(Players:GetPlayers()) do
@@ -204,7 +264,7 @@ local function getClosestTarget()
 end
 
 -- ====================== God Mode ======================
-local godConn = nil
+local godConn
 local function setGodMode(on)
     local hum = getHum()
     if not hum then return end
@@ -213,9 +273,7 @@ local function setGodMode(on)
         hum.MaxHealth = 100000
         hum.Health = 100000
         godConn = hum.HealthChanged:Connect(function()
-            if Config.GodMode then
-                hum.Health = hum.MaxHealth
-            end
+            if Config.GodMode then hum.Health = hum.MaxHealth end
         end)
     else
         hum.MaxHealth = 100
@@ -264,43 +322,35 @@ local function setNoClip(on)
     if not char then return end
     for _, part in ipairs(char:GetDescendants()) do
         if part:IsA("BasePart") then
-            if on then
-                part.CanCollide = false
-                noclipParts[part] = true
-            else
-                part.CanCollide = true
-                noclipParts[part] = nil
-            end
+            part.CanCollide = not on
         end
     end
 end
 
 -- ====================== ESP ======================
-local function createESP(plr)
-    if not Drawing or plr == LP then return end
-    if espCache[plr] then return end
+local function createESP(p)
+    if not Drawing or p == LP then return end
+    if espCache[p] then return end
     local box = Drawing.new("Square")
     box.Thickness = 1
     box.Color = Color3.fromRGB(255, 60, 60)
     box.Filled = false
     box.Visible = false
-
     local name = Drawing.new("Text")
     name.Size = 14
     name.Center = true
     name.Outline = true
     name.Color = Color3.fromRGB(255, 255, 255)
     name.Visible = false
-
-    espCache[plr] = { box = box, name = name }
+    espCache[p] = { box = box, name = name }
 end
 
-local function removeESP(plr)
-    local e = espCache[plr]
+local function removeESP(p)
+    local e = espCache[p]
     if e then
         if e.box then e.box:Remove() end
         if e.name then e.name:Remove() end
-        espCache[plr] = nil
+        espCache[p] = nil
     end
 end
 
@@ -309,25 +359,12 @@ Players.PlayerRemoving:Connect(removeESP)
 for _, p in ipairs(Players:GetPlayers()) do createESP(p) end
 
 -- ====================== Drop All ======================
-local function dropAll()
+function dropAll()
     for _, p in ipairs(Players:GetPlayers()) do
         if p ~= LP and isAlive(p) and teamCheck(p) then
             local hum = p.Character:FindFirstChildOfClass("Humanoid")
-            if hum then
-                pcall(function() hum.Health = 0 end)
-            end
+            if hum then pcall(function() hum.Health = 0 end) end
         end
-    end
-end
-
--- ====================== Teleport ======================
-local function teleportToTarget()
-    local target = getClosestTarget()
-    if not target then return end
-    local hrp = getHRP()
-    local tpart = getPart(target)
-    if hrp and tpart then
-        hrp.CFrame = CFrame.new(tpart.Position + Vector3.new(0, 3, 0))
     end
 end
 
@@ -337,30 +374,46 @@ local screenCenter = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.
 RunService.RenderStepped:Connect(function(dt)
     screenCenter = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
 
-    -- Aim 360
+    -- Aim 360 spin
     if Config.Aim360 then
-        local target = getClosestTarget()
-        if target then
-            local part = getPart(target)
-            if part then
-                local camPos = Camera.CFrame.Position
-                Camera.CFrame = CFrame.new(camPos, part.Position)
+        local t = getClosestTarget()
+        if t then
+            local p = getPart(t)
+            if p then
+                Camera.CFrame = CFrame.new(Camera.CFrame.Position, p.Position)
             end
         end
     end
 
-    -- Aim-Assist
-    if Config.AimBot and not Config.Aim360 then
-        local target = getClosestTarget()
-        if target then
-            local part = getPart(target)
-            if part then
-                local sp = Camera:WorldToViewportPoint(part.Position)
+    -- Aim Assist (сильный, интерполяция к цели)
+    if Config.AimAssist and not Config.Aim360 and not Config.SilentAim then
+        local t = getClosestTarget()
+        if t then
+            local p = getPart(t)
+            if p then
+                local sp = Camera:WorldToViewportPoint(p.Position)
                 local dx = sp.X - screenCenter.X
                 local dy = sp.Y - screenCenter.Y
                 if mousemoverel then
-                    mousemoverel(dx * 0.35, dy * 0.35)
+                    local s = Config.AimSmooth
+                    mousemoverel(dx * s, dy * s)
+                else
+                    -- fallback: прямой поворот камеры с интерполяцией
+                    local cur = Camera.CFrame
+                    local target = CFrame.new(cur.Position, p.Position)
+                    Camera.CFrame = cur:Lerp(target, Config.AimSmooth)
                 end
+            end
+        end
+    end
+
+    -- Silent Aim (камера жёстко на цель каждый кадр)
+    if Config.SilentAim then
+        local t = getClosestTarget()
+        if t then
+            local p = getPart(t)
+            if p then
+                Camera.CFrame = CFrame.new(Camera.CFrame.Position, p.Position)
             end
         end
     end
@@ -394,11 +447,11 @@ RunService.RenderStepped:Connect(function(dt)
         end
     end
 
-    -- NoClip refresh (for new parts)
+    -- NoClip refresh
     if Config.NoClip then
-        local char = getChar()
-        if char then
-            for _, part in ipairs(char:GetDescendants()) do
+        local c = getChar()
+        if c then
+            for _, part in ipairs(c:GetDescendants()) do
                 if part:IsA("BasePart") and part.CanCollide then
                     part.CanCollide = false
                 end
@@ -444,7 +497,6 @@ RunService.RenderStepped:Connect(function(dt)
     end
 end)
 
--- Fly toggle handling
 RunService.Heartbeat:Connect(function()
     if Config.Fly ~= lastFly then
         lastFly = Config.Fly
@@ -465,24 +517,11 @@ RunService.Heartbeat:Connect(function()
     end
 end)
 
--- Re-apply on respawn
 LP.CharacterAdded:Connect(function(char)
     wait(1)
     if Config.GodMode then setGodMode(true) end
     if Config.Speed then applySpeed() end
     if Config.NoClip then setNoClip(true) end
-end)
-
--- ====================== Hotkeys ======================
-UserInputService.InputBegan:Connect(function(input, gameProcessed)
-    if gameProcessed then return end
-    if input.KeyCode == Enum.KeyCode.F1 then
-        gui.Enabled = not gui.Enabled
-    elseif input.KeyCode == Enum.KeyCode.F2 then
-        dropAll()
-    elseif input.KeyCode == Enum.KeyCode.F3 then
-        teleportToTarget()
-    end
 end)
 
 -- ====================== Anti-AFK ======================
@@ -499,6 +538,5 @@ task.spawn(function()
     end
 end)
 
--- ====================== Init ======================
 applySpeed()
-print("Delta God Menu loaded. F1 hide, F2 drop all, F3 tp.")
+print("Delta God v2 loaded. Drag header, X to close, - to minimize.")
